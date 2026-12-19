@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maa"
+version = "0.1.0"
+description = "Multi-agent LLM orchestration patterns (single, self-consistency, debate, solver-critic+tool) evaluated on GSM8K for accuracy vs token cost. stdlib-only client, provider-agnostic."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+charts = ["matplotlib>=3.6"]
+dev = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+include = ["maa*"]
+
+[tool.pytest.ini_options]
+addopts = "-q"

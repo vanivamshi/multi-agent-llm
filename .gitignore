@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/
+
+# run artifacts + data (reproducible)
+data/
+results/
+
+# SECRETS — never commit API keys
+.env
+*.env
+*.key
+secrets*
