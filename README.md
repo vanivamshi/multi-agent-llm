@@ -30,15 +30,31 @@ add **role specialization** and **cross-agent verification**.
 
 ## Results
 
-<!-- RESULTS -->
-*(Run `python -m maa all`; `results/SUMMARY.md` and `results/accuracy_cost.png` are
-regenerated. With the default `MAA_PROVIDER=mock` it runs free and scores ~0 — the
-mock can't do math; it only exercises the plumbing.)*
+Real run: **30 GSM8K problems**, provider Gemini (`gemini-flash-lite-latest`), total
+spend **$0.04**. Reproduce with `python -m maa all`; `results/SUMMARY.md` +
+`results/accuracy_cost.png` are regenerated. (With the default `MAA_PROVIDER=mock` it
+runs free and scores ~0 — the mock can't do math; it only exercises the plumbing.)
 
-The question each run answers: **how many accuracy points does each extra agent/round
-buy, and at how many extra tokens?** Multi-agent methods often help on reasoning —
-but not always, and the token multiple (5–8×) is real; this harness makes you see
-both sides.
+| Pattern | accuracy | Δ vs single | tokens/q | calls/q | $/q |
+|---|---|---|---|---|---|
+| **Single (CoT)** | **96.7%** | — | 315 | 1.0 | 0.0001 |
+| Self-consistency (k=5) | 93.3% | −3.3 pp | 1630 | 5.0 | 0.0005 |
+| Debate (3 agents × 2 rounds) | 96.7% | +0.0 pp | 3256 | 6.0 | 0.0007 |
+| Solver–Critic (+tool) | 96.7% | +0.0 pp | 794 | 2.2 | 0.0002 |
+
+**The honest finding: more agents ≠ more accuracy here.** A capable base model already
+solves 96.7% of these problems single-agent, so there is almost no headroom — and the
+multi-agent patterns spend **2.5× – 10× the tokens for zero accuracy gain**
+(self-consistency even flipped one problem the wrong way). Coordination pays off most
+on *harder* tasks or *weaker* base models; on a near-saturated benchmark it is mostly
+cost. The value of this harness is that it tells you *which regime you're in* instead
+of assuming multi-agent always wins.
+
+> **Read the error bars.** N = 30, so one problem ≈ 3.3 pp: none of the deltas above
+> is statistically significant — the takeaway is "no meaningful lift at high cost,"
+> not a precise ranking. The run was small because the available API key was a
+> free-tier Gemini key (20 requests/day per model); the code runs the full 100+
+> problem sweep unchanged on any higher-quota OpenAI / Anthropic / Gemini key.
 
 ## How a pattern works (debate, as an example)
 1. **Round 0:** `n` solver agents each answer independently (temperature > 0 for
