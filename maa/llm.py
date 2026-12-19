@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -20,6 +21,22 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from . import config
+
+# Global pacing so concurrent workers share one request rate (for rate-limited
+# free tiers). Set MAA_MIN_INTERVAL to the minimum seconds between API calls.
+_rate_lock = threading.Lock()
+_last_call = [0.0]
+
+
+def _pace() -> None:
+    interval = float(os.environ.get("MAA_MIN_INTERVAL", "0") or 0)
+    if interval <= 0:
+        return
+    with _rate_lock:
+        wait = _last_call[0] + interval - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _last_call[0] = time.time()
 
 
 @dataclass
@@ -67,6 +84,8 @@ class LLMClient:
             self.total.add(u)
             return {"text": cached["text"], "usage": u}
 
+        if self.provider != "mock":
+            _pace()
         text, pt, ct = self._dispatch(messages, system, temperature, max_tokens)
         u = Usage(prompt_tokens=pt, completion_tokens=ct, calls=1)
         u.usd = self._cost(u)
@@ -81,6 +100,8 @@ class LLMClient:
             return self._mock(messages, system)
         if self.provider == "openai":
             return self._openai(messages, system, temperature, max_tokens)
+        if self.provider == "gemini":
+            return self._gemini(messages, system, temperature, max_tokens)
         if self.provider == "anthropic":
             return self._anthropic(messages, system, temperature, max_tokens)
         raise ValueError(f"unknown provider {self.provider!r}")
@@ -93,19 +114,32 @@ class LLMClient:
         pt = sum(len(m["content"].split()) for m in messages) + (len(system.split()) if system else 0)
         return text, pt, len(text.split())
 
-    def _openai(self, messages, system, temperature, max_tokens):
+    def _openai_compatible(self, messages, system, temperature, max_tokens, base, key):
+        """OpenAI /chat/completions shape — also used by Gemini's compat endpoint."""
         msgs = ([{"role": "system", "content": system}] if system else []) + messages
         body = {"model": self.model, "messages": msgs,
                 "temperature": temperature, "max_tokens": max_tokens}
+        data = self._post(f"{base}/chat/completions", body,
+                          {"Authorization": f"Bearer {key}"})
+        choices = data.get("choices") or [{}]
+        text = (choices[0].get("message") or {}).get("content") or ""
+        u = data.get("usage", {})
+        return text, int(u.get("prompt_tokens", 0)), int(u.get("completion_tokens", 0))
+
+    def _openai(self, messages, system, temperature, max_tokens):
         key = os.environ.get("OPENAI_API_KEY")
         if not key:
             raise RuntimeError("OPENAI_API_KEY not set")
         base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")
-        data = self._post(f"{base}/chat/completions", body,
-                          {"Authorization": f"Bearer {key}"})
-        text = data["choices"][0]["message"]["content"]
-        u = data.get("usage", {})
-        return text, int(u.get("prompt_tokens", 0)), int(u.get("completion_tokens", 0))
+        return self._openai_compatible(messages, system, temperature, max_tokens, base, key)
+
+    def _gemini(self, messages, system, temperature, max_tokens):
+        key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        if not key:
+            raise RuntimeError("GEMINI_API_KEY not set")
+        base = os.environ.get("GEMINI_BASE_URL",
+                              "https://generativelanguage.googleapis.com/v1beta/openai")
+        return self._openai_compatible(messages, system, temperature, max_tokens, base, key)
 
     def _anthropic(self, messages, system, temperature, max_tokens):
         body = {"model": self.model, "messages": messages, "max_tokens": max_tokens,

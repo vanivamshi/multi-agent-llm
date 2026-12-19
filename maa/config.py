@@ -30,7 +30,8 @@ def seed_everything(seed: int = SEED) -> None:
 
 PROVIDER = os.environ.get("MAA_PROVIDER", "mock")
 _DEFAULT_MODEL = {"mock": "mock-1", "openai": "gpt-4o-mini",
-                  "anthropic": "claude-3-5-haiku-latest"}
+                  "anthropic": "claude-3-5-haiku-latest",
+                  "gemini": "gemini-2.0-flash"}
 MODEL = os.environ.get("MAA_MODEL", _DEFAULT_MODEL.get(PROVIDER, "mock-1"))
 
 # Approximate USD per 1M tokens (input, output). Override via MAA_PRICE="in,out".
@@ -39,6 +40,11 @@ _PRICE = {
     "gpt-4o": (2.50, 10.00),
     "claude-3-5-haiku-latest": (0.80, 4.00),
     "claude-3-5-sonnet-latest": (3.00, 15.00),
+    "gemini-2.0-flash": (0.10, 0.40),
+    "gemini-2.5-flash": (0.30, 2.50),
+    "gemini-flash-latest": (0.30, 2.50),        # approximate (alias to current flash)
+    "gemini-flash-lite-latest": (0.10, 0.40),   # approximate (flash-lite class)
+    "gemini-1.5-flash": (0.075, 0.30),
     "mock-1": (0.0, 0.0),
 }
 

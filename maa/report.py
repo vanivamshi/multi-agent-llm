@@ -19,10 +19,12 @@ def to_markdown(results: dict) -> str:
     s = results["systems"]
     names = [x for x in ORDER if x in s] + [x for x in s if x not in ORDER]
 
+    n_done = m.get("n_completed", m["n_problems"])
+    stop = m.get("stopped_reason")
+    note = f"  _(stopped early: {stop})_" if stop else ""
     lines = [f"# Multi-agent LLM on GSM8K — {m['model']}\n",
-             f"{m['n_problems']} problems · provider **{m['provider']}** · "
-             f"total spend **${m['total_usd']}**"
-             + ("  _(budget cap hit)_" if m.get("budget_stopped") else "") + "\n",
+             f"{n_done} problems completed · provider **{m['provider']}** · "
+             f"total spend **${m['total_usd']}**" + note + "\n",
              "| Pattern | accuracy | Δ vs single | tokens/q | $/q | calls/q | s/q |",
              "|---|---|---|---|---|---|---|"]
     best = max(s[n]["accuracy"] for n in names)

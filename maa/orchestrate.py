@@ -12,6 +12,7 @@ Patterns
 """
 from __future__ import annotations
 
+import os
 from collections import Counter
 from dataclasses import dataclass, field
 
@@ -49,7 +50,8 @@ def single(client: LLMClient, question: str, **_) -> Result:
                   {"tool_calls": ncalc})
 
 
-def self_consistency(client: LLMClient, question: str, k: int = 5, **_) -> Result:
+def self_consistency(client: LLMClient, question: str, k: int | None = None, **_) -> Result:
+    k = k if k is not None else int(os.environ.get("MAA_SC_K", "5"))
     solver = Agent("solver", SOLVER_SYS, client)
     usage, preds, transcript = Usage(), [], []
     for i in range(k):
@@ -70,7 +72,10 @@ def _agreement(preds):
     return Counter(vals).most_common(1)[0][1] / len(preds)
 
 
-def debate(client: LLMClient, question: str, n_agents: int = 3, rounds: int = 2, **_) -> Result:
+def debate(client: LLMClient, question: str, n_agents: int | None = None,
+           rounds: int | None = None, **_) -> Result:
+    n_agents = n_agents if n_agents is not None else int(os.environ.get("MAA_DEBATE_AGENTS", "3"))
+    rounds = rounds if rounds is not None else int(os.environ.get("MAA_DEBATE_ROUNDS", "2"))
     agents = [Agent(f"agent{j}", SOLVER_SYS, client) for j in range(n_agents)]
     usage, transcript = Usage(), []
     answers = [None] * n_agents          # latest full text per agent
@@ -97,7 +102,8 @@ def debate(client: LLMClient, question: str, n_agents: int = 3, rounds: int = 2,
                   {"n_agents": n_agents, "rounds": rounds, "agreement": _agreement(preds)})
 
 
-def solver_critic(client: LLMClient, question: str, max_rounds: int = 2, **_) -> Result:
+def solver_critic(client: LLMClient, question: str, max_rounds: int | None = None, **_) -> Result:
+    max_rounds = max_rounds if max_rounds is not None else int(os.environ.get("MAA_CRITIC_ROUNDS", "2"))
     solver = Agent("solver", SOLVER_SYS, client)
     critic = Agent("critic", CRITIC_SYS, client)
     usage, transcript = Usage(), []

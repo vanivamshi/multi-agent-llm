@@ -45,15 +45,30 @@ def run(methods=None, n: int = 50, workers: int = 4, max_usd: float = 5.0,
                "meta": {}} for m in methods}
     per_problem = []
     spent = 0.0
-    stopped = False
+    stopped = None            # None | "budget" | "quota" | "error"
 
     def worker(idx_prob):
-        return idx_prob[0], _process(idx_prob[1], methods, client)
+        try:
+            return idx_prob[0], _process(idx_prob[1], methods, client), None
+        except Exception as e:  # noqa: BLE001 - keep partial results on API failures
+            return idx_prob[0], None, str(e)
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futures = [ex.submit(worker, (i, p)) for i, p in enumerate(problems)]
         for fut in futures:
-            i, recs = fut.result()
+            i, recs, err = fut.result()
+            if err is not None:
+                low = err.lower()
+                if "429" in err or "quota" in low or "rate" in low:
+                    if stopped is None and verbose:
+                        print(f"[eval] stopping: provider quota/rate limit hit on "
+                              f"problem {i} ({err[:80]})")
+                    stopped = stopped or "quota"
+                else:
+                    stopped = stopped or "error"
+                    if verbose:
+                        print(f"[eval] problem {i} failed: {err[:120]}")
+                continue
             per_problem.append({"i": i, "recs": recs})
             for r in recs:
                 a = agg[r["method"]]
@@ -64,11 +79,11 @@ def run(methods=None, n: int = 50, workers: int = 4, max_usd: float = 5.0,
                 a["usage"].usd += r["usage"]["usd"]
                 a["seconds"] += r["seconds"]
             spent = sum(a["usage"].usd for a in agg.values())
-            if spent >= max_usd and not stopped:
-                stopped = True
+            if spent >= max_usd and stopped is None:
+                stopped = "budget"
                 if verbose:
-                    print(f"[eval] budget cap ${max_usd} reached (${spent:.3f}); "
-                          "finishing in-flight only")
+                    print(f"[eval] budget cap ${max_usd} reached (${spent:.3f})")
+            if stopped is not None:
                 for f in futures:
                     f.cancel()
 
@@ -92,9 +107,11 @@ def run(methods=None, n: int = 50, workers: int = 4, max_usd: float = 5.0,
 
     results = {
         "meta": {"provider": client.provider, "model": client.model,
-                 "n_problems": len(problems), "methods": methods,
+                 "n_problems": len(problems),
+                 "n_completed": systems[methods[0]]["n"] if methods else 0,
+                 "methods": methods,
                  "total_usd": round(sum(a["usage"].usd for a in agg.values()), 4),
-                 "budget_stopped": stopped},
+                 "stopped_reason": stopped},
         "systems": systems,
     }
     out = config.RESULTS / "results.json"
